@@ -14,6 +14,8 @@
 #include <bit>
 #include <cmath>
 #include <memory>
+#include <new>
+#include <optional>
 #include <vector>
 
 #include "app.h"
@@ -247,6 +249,15 @@ void AudioBridge::Run() {
     const UINT32 rate = renderFormat->nSamplesPerSec;
     const int channels = renderFormat->nChannels;
     const int sourceChannels = sourceFormat->nChannels;
+    std::optional<ChatNoiseProcessor> noise;
+    if (chat_) {
+        try {
+            noise.emplace(rate, channels);
+        } catch (const std::bad_alloc&) {
+            Log("bridge: could not allocate Chat noise suppression");
+        }
+        noiseAvailable_ = noise && noise->Available();
+    }
     if (periodFrames == 0) {
         REFERENCE_TIME defaultPeriod = 0;
         render->GetDevicePeriod(&defaultPeriod, nullptr);
@@ -284,6 +295,14 @@ void AudioBridge::Run() {
     bool flushing = false;  // Holding, while the plugins still play out what they hold.
     UINT32 flushed = 0;     // Frames of silence run through the plugins since the source fell silent,
     UINT32 flushQuiet = 0;  // and of those, frames since their output was last above the floor.
+    UINT32 noiseTail = 0;
+    const UINT32 noiseDelay = noiseAvailable_ ? static_cast<UINT32>(noise->DelayFrames()) : 0;
+    const auto resetNoise = [&] {
+        if (noiseTail > 0) {
+            noise->Reset();
+            noiseTail = 0;
+        }
+    };
     LARGE_INTEGER frequency{};
     QueryPerformanceFrequency(&frequency);
     double slowestPluginsMs = 0.0;  // Longest pass through the plugins, reported with the underruns.
@@ -307,6 +326,11 @@ void AudioBridge::Run() {
         UINT32 packet = 0;
         HRESULT hr = S_OK;
         bool received = false;
+        const NoiseSuppression mode = noiseMode_;
+        const bool suppress = noiseDelay > 0 && mode != NoiseSuppression::Off;
+        if (!suppress) {
+            resetNoise();
+        }
         while (SUCCEEDED(hr = captureClient->GetNextPacketSize(&packet)) && packet > 0) {
             BYTE* data = nullptr;
             UINT32 frames = 0;
@@ -316,8 +340,15 @@ void AudioBridge::Run() {
             }
             // Windows lost audio before it was read: the thread woke too late. The first packet after
             // the start and after silence always carries the flag and is not counted.
-            if ((flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) && !holding) {
-                ++captureGaps;
+            if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) {
+                if (!holding) {
+                    ++captureGaps;
+                }
+                // No pre-gap samples may enter the new filter history.
+                if (suppress) {
+                    queue.Discontinuity();
+                }
+                resetNoise();
             }
             received = true;
             const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
@@ -380,6 +411,7 @@ void AudioBridge::Run() {
             const double latency = queue.Size() + padding;
             if (latency > stallLimit) {
                 queue.Drop(latency - latencyTarget);
+                resetNoise();
             }
             queue.Steer(queue.Size() + padding, latencyTarget, static_cast<double>(periodFrames) / rate);
         }
@@ -391,18 +423,39 @@ void AudioBridge::Run() {
         const UINT32 wanted = padding < renderTarget ? renderTarget - padding : 0;
         UINT32 frames = 0;
         const bool fromQueue = !holding && wanted > 0 && queue.Size() >= 4.0;
-        const bool flush = holding && flushing && processing && wanted > 0;
+        const bool pluginFlush = holding && flushing && processing;
+        // Drain the delayed word ending before playback runs dry, even before silence becomes a hold.
+        const bool noiseFlush = noiseTail > 0 && (holding || (!fromQueue && !received && padding <= periodFrames));
+        const bool flush = wanted > 0 && (noiseFlush || pluginFlush);
         if (fromQueue || flush) {
             const UINT32 room = std::min(wanted, bufferFrames - padding);
             scratch.resize(static_cast<size_t>(room) * channels);
             const float target = std::clamp(volume_.load(), 0.0f, 1.0f);
             if (flush) {
                 std::fill(scratch.begin(), scratch.end(), 0.0f);
-                frames = room;
+                frames = pluginFlush ? room : std::min(room, noiseTail);
             } else {
-                // With plugins the volume comes after them: a compressor must not undo the ChatMix balance.
+                // Effects see the unscaled signal: a compressor or voice gate must not follow the ChatMix balance.
                 frames = static_cast<UINT32>(
-                    queue.Pop(scratch.data(), room, processing ? 1.0f : gain, processing ? 1.0f : target));
+                    queue.Pop(scratch.data(), room, processing || suppress ? 1.0f : gain,
+                              processing || suppress ? 1.0f : target));
+            }
+            UINT32 drained = 0;
+            if (suppress && frames > 0) {
+                if (flush) {
+                    drained = std::min(frames, noiseTail);
+                    if (drained > 0) {
+                        noise->Process(scratch.data(), drained, mode);
+                        if (drained == noiseTail) {
+                            resetNoise();
+                        } else {
+                            noiseTail -= drained;
+                        }
+                    }
+                } else {
+                    noise->Process(scratch.data(), frames, mode);
+                    noiseTail = noiseDelay;
+                }
             }
             if (processing && frames > 0) {
                 LARGE_INTEGER start{};
@@ -412,18 +465,20 @@ void AudioBridge::Run() {
                 QueryPerformanceCounter(&end);
                 slowestPluginsMs = std::max(
                     slowestPluginsMs, static_cast<double>(end.QuadPart - start.QuadPart) * 1000.0 / frequency.QuadPart);
-                if (flush) {
+                if (pluginFlush) {
                     float loudest = 0.0f;
                     for (size_t i = 0; i < static_cast<size_t>(frames) * channels; ++i) {
                         loudest = std::max(loudest, std::fabs(scratch[i]));
                     }
-                    flushed += frames;
-                    flushQuiet = loudest > kFlushFloor ? 0 : flushQuiet + frames;
+                    flushed += frames - drained;
+                    flushQuiet = loudest > kFlushFloor ? 0 : flushQuiet + frames - drained;
                     const int64_t minimum = std::min<int64_t>(pluginDelay + pluginTail, flushLimit);
                     if ((flushed >= minimum && flushQuiet >= flushQuietFrames) || flushed >= flushLimit) {
                         flushing = false;
                     }
                 }
+            }
+            if (processing || suppress) {
                 for (UINT32 frame = 0; frame < frames; ++frame) {
                     const float ramp = gain + (target - gain) * (frame + 1) / static_cast<float>(frames);
                     for (int channel = 0; channel < channels; ++channel) {
@@ -463,7 +518,8 @@ void AudioBridge::Run() {
         }
         // While holding, the latency the next sound starts with.
         const double queued =
-            (holding ? latencyTarget : queue.Size() + padding + frames) + static_cast<double>(pluginDelay);
+            (holding ? latencyTarget : queue.Size() + padding + frames) + static_cast<double>(pluginDelay) +
+            (suppress ? noiseDelay : 0);
         latencyMs_ = static_cast<int>(queued * 1000 / rate + (capturePeriod + renderLatency) / 10000);
     }
 

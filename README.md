@@ -188,6 +188,10 @@ native settings, so GG and Sonar can stay closed:
   virtual audio cables into the headset, like Sonar does. Chat apps are sent to the Chat cable and
   all other apps to the Game cable on their own. The cables are switched on and made the Windows
   defaults only while the mode runs.
+- **Incoming chat noise suppression.** Under **Routing → Chat**, choose **Off**, **Standard**, or
+  **Strong**. Standard reduces background noise such as keyboards; Strong also turns down the mix
+  between voices. It only filters audio routed through the Chat cable, not direct headset output or
+  your microphone. It processes the whole Chat mix, not individual speakers.
 - **Microphone chain (optional).** Noise suppression, a compressor, a 10-band equalizer and your own
   VST 2 and VST 3 plugins on the microphone, played into a virtual cable that Discord, OBS or a game
   use as their microphone — like [LightHost](https://github.com/opencma/LightHost), with the effects built in. The cable can be

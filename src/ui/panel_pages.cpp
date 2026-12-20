@@ -1045,6 +1045,19 @@ void Panel::DrawRoutingChannel() {
         rows.push_back(ValueItem(kIdRoutingRow + 15, T(Text::RoutingPlaysOn), name,
                                  [this, output] { OpenPicker(output); }));
     }
+    if (channel == 1) {
+        if (routing_.chatNoiseAvailable) {
+            rows.push_back(ChoiceItem(kIdChatNoise, T(Text::NoiseSuppressionLabel),
+                                      {T(Text::OptOff), T(Text::NoiseStandard), T(Text::NoiseStrong)},
+                                      static_cast<int>(settings_.routing.chatNoise),
+                                      [this](int i) {
+                                          Edit([i](Settings& s) { s.routing.chatNoise = static_cast<NoiseSuppression>(i); });
+                                      },
+                                      T(Text::ChatNoiseHint)));
+        } else {
+            rows.push_back(HintItem(T(Text::ChatNoiseUnavailable)));
+        }
+    }
     y = DrawCard(y, rows);
     if (own && !bypass) {
         y = PageHint(T(Text::RoutingOwnDeviceHint), y + design::kSpace2);

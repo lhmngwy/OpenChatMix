@@ -75,6 +75,14 @@ public:
         speed_ = 1.0 + integral_;
     }
 
+    // Unlike a quiet hold, a capture gap cannot reuse the last sample for interpolation.
+    void Discontinuity() {
+        Discard(size_);
+        position_ = 0.0;
+        steered_ = false;
+        speed_ = 1.0 + integral_;
+    }
+
     // Writes up to frames frames with a linear gain ramp; returns how many it had. Each output frame
     // advances the input by Speed().
     size_t Pop(float* out, size_t frames, float fromGain, float toGain) {

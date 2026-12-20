@@ -65,6 +65,7 @@ struct DeviceView {
 struct RoutingView {
     bool enabled = false;
     bool bypassGame = false;
+    bool chatNoiseAvailable = false;
     std::wstring ids[kRoutingSlots];  // Indexed by RoutingSlot; an empty output means the headset.
     std::wstring names[kRoutingSlots];
     bool mediaRouted = false;         // Media has a device of its own and the group is on.

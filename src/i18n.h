@@ -667,6 +667,8 @@ enum class Text {
     RoutingDirect,
     ChatLatency,
     GameEqBypassed,
+    ChatNoiseHint,
+    ChatNoiseUnavailable,
     Count,
 };
 

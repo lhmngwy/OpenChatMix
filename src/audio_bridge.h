@@ -10,6 +10,7 @@
 #include <string>
 
 #include "balance.h"
+#include "noise_processor.h"
 #include "parametric_eq.h"
 #include "plugin_host.h"
 
@@ -24,7 +25,7 @@ enum class BridgeError {
 // playback device with an adjustable volume. Runs on its own MMCSS "Pro Audio" thread.
 class AudioBridge {
 public:
-    AudioBridge() = default;
+    explicit AudioBridge(bool chat = false) : chat_(chat) {}
     AudioBridge(const AudioBridge&) = delete;
     AudioBridge& operator=(const AudioBridge&) = delete;
     ~AudioBridge();
@@ -36,6 +37,8 @@ public:
     bool IsRunning() const { return running_; }
     BridgeError Error() const { return error_; }
     void SetVolume(float volume) { volume_ = volume; }
+    void SetNoiseSuppression(NoiseSuppression mode) { noiseMode_ = mode; }
+    bool NoiseAvailable() const { return noiseAvailable_; }
     // Equalizer for the stream; null bypasses it. Takes effect within one engine period.
     void SetEqualizer(std::shared_ptr<const ParametricEq> eq) { eq_.store(std::move(eq)); }
     // Plugins that run on the stream before its volume, in order, prepared for rate and blocks of
@@ -64,6 +67,9 @@ private:
     HANDLE thread_ = nullptr;
     HANDLE stopEvent_ = nullptr;
     HANDLE readyEvent_ = nullptr;
+    const bool chat_;
+    std::atomic<NoiseSuppression> noiseMode_{NoiseSuppression::Off};
+    std::atomic<bool> noiseAvailable_{false};
     std::atomic<float> volume_{1.0f};
     std::atomic<std::shared_ptr<const ParametricEq>> eq_;
     PluginHandoff plugins_;
@@ -115,6 +121,8 @@ public:
     const RoutingPlan& Plan() const { return plan_; }
     // Whether the channel has a bridge in the running plan; without one its apps play straight on its output.
     bool Routes(EqChannel channel) const;
+    void SetChatNoiseSuppression(NoiseSuppression mode) { chat_.SetNoiseSuppression(mode); }
+    bool ChatNoiseAvailable() const { return IsRunning() && chatRouted_ && chat_.NoiseAvailable(); }
     BridgeError Error() const;
     void SetLevels(Levels levels);
     // The Media and Aux channels follow no balance; 0 mutes them.
@@ -149,7 +157,7 @@ private:
     AudioBridge* BridgeOf(EqChannel channel);
 
     AudioBridge game_;
-    AudioBridge chat_;
+    AudioBridge chat_{true};
     AudioBridge media_;
     AudioBridge aux_;
     DeviceVolume gameVolume_;

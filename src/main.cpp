@@ -1629,6 +1629,7 @@ void UpdateRouting() {
     ui::RoutingView view;
     view.enabled = routing.enabled;
     view.bypassGame = routing.bypassGame;
+    view.chatNoiseAvailable = g_app.router.ChatNoiseAvailable();
     auto set = [&](ui::RoutingSlot slot, const std::wstring& id, const std::wstring& name) {
         view.ids[static_cast<int>(slot)] = id;
         view.names[static_cast<int>(slot)] = name;
@@ -1727,6 +1728,7 @@ void SyncOutputPlugins();
 void StartRouting() {
     g_app.router.Stop();
     const RoutingSettings& routing = g_app.settings.routing;
+    g_app.router.SetChatNoiseSuppression(routing.chatNoise);
     if (routing.enabled) {
         DropSonarDevices();
         AssignVirtualDevices();
@@ -4432,6 +4434,9 @@ void Host::OnSettingsEdit(const std::function<void(Settings&)>& edit) {
     }
     if (before.routing.autoRoute != after.routing.autoRoute) {
         SyncAppRouting();
+    }
+    if (before.routing.chatNoise != after.routing.chatNoise) {
+        g_app.router.SetChatNoiseSuppression(after.routing.chatNoise);
     }
     if (!(before.gameEq == after.gameEq) || !(before.chatEq == after.chatEq) || !(before.mediaEq == after.mediaEq) ||
         !(before.auxEq == after.auxEq) || before.equalizer != after.equalizer) {

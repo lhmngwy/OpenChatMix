@@ -441,6 +441,7 @@ void PushRouting() {
     const std::vector<AudioEndpoint> endpoints = ListRenderEndpoints(true);
     ui::RoutingView view;
     view.enabled = routing.enabled;
+    view.bypassGame = routing.bypassGame;
     auto set = [&](ui::RoutingSlot slot, const std::wstring& id, const std::wstring& name) {
         view.ids[static_cast<int>(slot)] = id;
         view.names[static_cast<int>(slot)] = name;
@@ -465,6 +466,8 @@ void PushRouting() {
         set(ui::RoutingSlot::Game, routing.game, named(routing.game, L"CABLE-A Input (VB-Audio Cable A)"));
         set(ui::RoutingSlot::Chat, routing.chat, named(routing.chat, L"CABLE-B Input (VB-Audio Cable B)"));
     }
+    view.chatNoiseAvailable =
+        routing.enabled && (!routing.chat.empty() || (!view.ownDevices && !routing.bypassGame));
     set(ui::RoutingSlot::Media, routing.media, routing.media.empty() ? L"" : named(routing.media, L""));
     set(ui::RoutingSlot::Aux, routing.aux, routing.aux.empty() ? L"" : named(routing.aux, L""));
     set(ui::RoutingSlot::Output, routing.output,

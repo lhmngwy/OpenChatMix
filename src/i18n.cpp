@@ -668,6 +668,8 @@ constexpr std::array<const wchar_t*, kCount> kEnglish = {
     L"Direct output",
     L"Chat adds",
     L"Game EQ is unavailable while Game bypass is on.",
+    L"Standard reduces background noise in incoming chat. Strong also turns it down between voices.",
+    L"Noise suppression needs an active Chat bridge with a supported audio format. Direct output is not filtered.",
 };
 
 constexpr std::array<const wchar_t*, kCount> kUkrainian = {
@@ -1330,6 +1332,8 @@ constexpr std::array<const wchar_t*, kCount> kUkrainian = {
     L"Прямий вихід",
     L"Затримка чату",
     L"Еквалайзер гри недоступний, поки ввімкнено обхід для гри.",
+    L"Стандартний режим зменшує фоновий шум у вхідному чаті. Сильний також приглушує чат у паузах між репліками.",
+    L"Для шумозаглушення потрібен активний міст чату з підтримуваним форматом звуку. Прямий вихід не фільтрується.",
 };
 
 constexpr std::array<const wchar_t*, kCount> kTurkish = {
@@ -1992,6 +1996,8 @@ constexpr std::array<const wchar_t*, kCount> kTurkish = {
     L"Doğrudan çıkış",
     L"Sohbet gecikmesi",
     L"Oyun için sanal kablo atlandığında oyun ekolayzırı kullanılamaz.",
+    L"Standart, gelen sohbetteki arka plan gürültüsünü azaltır. Güçlü, konuşma aralarında sesi de kısar.",
+    L"Gürültü azaltma için desteklenen ses biçiminde etkin bir sohbet köprüsü gerekir. Doğrudan çıkış filtrelenmez.",
 };
 
 constexpr std::array<const wchar_t*, kCount> kGerman = {
@@ -2654,6 +2660,8 @@ constexpr std::array<const wchar_t*, kCount> kGerman = {
     L"Direkte Ausgabe",
     L"Chat-Verzögerung",
     L"Der Spiel-Equalizer ist nicht verfügbar, solange das Spiel das virtuelle Kabel umgeht.",
+    L"Standard reduziert Hintergrundgeräusche im eingehenden Chat. Stark senkt zusätzlich den Pegel in Sprechpausen.",
+    L"Die Rauschunterdrückung braucht eine aktive Chat-Brücke mit unterstütztem Audioformat. Direktausgabe bleibt ungefiltert.",
 };
 
 constexpr bool IsComplete(const std::array<const wchar_t*, kCount>& table) {

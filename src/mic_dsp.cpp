@@ -3,17 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-extern "C" {
-#include "../third_party/rnnoise/include/rnnoise.h"
-}
-
 namespace {
-
-// RNNoise works on samples in the 16-bit range.
-constexpr float kRnnoiseScale = 32768.0f;
-constexpr float kGateOpen = 0.6f;       // Voice probability that opens the gate.
-constexpr int kGateHoldBlocks = 30;     // 300 ms, so word endings and short pauses pass.
-constexpr float kGateClosed = 0.03f;    // About -30 dB while nobody speaks.
 
 struct CompressorPreset {
     float threshold;  // dBFS
@@ -37,23 +27,10 @@ float Coefficient(float seconds) {
 
 }  // namespace
 
-MicProcessor::MicProcessor() : denoise_(rnnoise_create(nullptr)) {}
-
-MicProcessor::~MicProcessor() {
-    if (denoise_) {
-        rnnoise_destroy(denoise_);
-    }
-}
-
 void MicProcessor::Run(MicStage stage, float* block, const MicDspSettings& settings) {
     switch (stage) {
     case MicStage::Noise:
-        if (settings.noise != NoiseSuppression::Off) {
-            Denoise(block, settings.noise == NoiseSuppression::Strong);
-        } else {
-            gateGain_ = 1.0f;
-            gateHold_ = 0;
-        }
+        noise_.Process(block, settings.noise);
         break;
     case MicStage::Equalizer:
         eq_.Update(settings.eq);
@@ -74,33 +51,6 @@ void MicProcessor::Run(MicStage stage, float* block, const MicDspSettings& setti
 void MicProcessor::Process(float* block, const MicDspSettings& settings) {
     for (const MicStage stage : settings.order) {
         Run(stage, block, settings);
-    }
-}
-
-void MicProcessor::Denoise(float* block, bool gate) {
-    if (!denoise_) {
-        return;
-    }
-    float frame[kBlock];
-    for (size_t i = 0; i < kBlock; ++i) {
-        frame[i] = block[i] * kRnnoiseScale;
-    }
-    const float voice = rnnoise_process_frame(denoise_, frame, frame);
-    float target = 1.0f;
-    if (gate) {
-        if (voice >= kGateOpen) {
-            gateHold_ = kGateHoldBlocks;
-        } else if (gateHold_ > 0) {
-            --gateHold_;
-        }
-        target = gateHold_ > 0 ? 1.0f : kGateClosed;
-    }
-    // Opens within one block, closes over about five, without steps inside a block.
-    const float start = gateGain_;
-    gateGain_ = target > gateGain_ ? target : gateGain_ + (target - gateGain_) * 0.2f;
-    for (size_t i = 0; i < kBlock; ++i) {
-        const float gain = start + (gateGain_ - start) * (i + 1) / kBlock;
-        block[i] = frame[i] / kRnnoiseScale * gain;
     }
 }
 

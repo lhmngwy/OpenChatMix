@@ -47,6 +47,7 @@ struct ChannelOutput {
 struct RoutingSettings {
     bool enabled = false;
     bool bypassGame = false;
+    NoiseSuppression chatNoise = NoiseSuppression::Off;
     std::wstring game;    // Endpoint IDs.
     std::wstring chat;
     std::wstring media;   // A virtual device of its own for the Media group, chosen by hand; empty: none.

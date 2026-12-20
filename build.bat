@@ -38,4 +38,19 @@ cl /nologo /std:c++20 /O2 /MT /W4 /EHsc /utf-8 /permissive- /DUNICODE /D_UNICODE
     d2d1.lib dwrite.lib windowscodecs.lib dwmapi.lib shcore.lib version.lib avrt.lib dxgi.lib runtimeobject.lib winsqlite3.lib winhttp.lib bcrypt.lib crypt32.lib ws2_32.lib oleaut32.lib mmdevapi.lib
 if errorlevel 1 exit /b 1
 
+if not exist build\chat_noise mkdir build\chat_noise
+cl /nologo /c /std:c11 /O2 /MT /W0 /utf-8 /Dmalloc=ChatTestMalloc /Dcalloc=ChatTestCalloc ^
+    /Ithird_party\rnnoise\include /Fobuild\chat_noise\ third_party\rnnoise\src\denoise.c third_party\rnnoise\src\kiss_fft.c
+if errorlevel 1 exit /b 1
+cl /nologo /std:c++20 /O2 /MT /W4 /EHsc /utf-8 /permissive- /Fobuild\ /Febuild\ChatNoiseTest.exe ^
+    tools\chat_noise_test.cpp build\noise_processor.obj build\chat_noise\*.obj ^
+    build\rnnoise\celt_lpc.obj build\rnnoise\pitch.obj build\rnnoise\rnn.obj build\rnnoise\rnn_data.obj
+if errorlevel 1 exit /b 1
+build\ChatNoiseTest.exe
+if errorlevel 1 exit /b 1
+for /l %%I in (1,1,11) do (
+    build\ChatNoiseTest.exe %%I
+    if errorlevel 1 exit /b 1
+)
+
 echo Built build\OpenChatMix.exe

@@ -65,6 +65,8 @@ RNNOISE_EXPORT int rnnoise_get_frame_size();
  * Initializes a pre-allocated DenoiseState
  *
  * If model is NULL the default model is used.
+ * Return 0 on success or a negative value on failure. Serialize initialization
+ * across threads; processing successfully initialized states can run concurrently.
  *
  * See: rnnoise_create() and rnnoise_model_from_file()
  */
@@ -78,6 +80,9 @@ RNNOISE_EXPORT int rnnoise_init(DenoiseState *st, RNNModel *model);
  * The returned pointer MUST be freed with rnnoise_destroy().
  */
 RNNOISE_EXPORT DenoiseState *rnnoise_create(RNNModel *model);
+
+/* Clear the history of an initialized state without allocating. */
+RNNOISE_EXPORT void rnnoise_reset(DenoiseState *st);
 
 /**
  * Free a DenoiseState produced by rnnoise_create.

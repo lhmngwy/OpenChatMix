@@ -1097,6 +1097,8 @@ Settings LoadSettings(const std::wstring& path) {
     LoadSoundDevices(path, settings);
     settings.routing.enabled = GetPrivateProfileIntW(kRoutingSection, L"Enabled", 0, path.c_str()) != 0;
     settings.routing.bypassGame = GetPrivateProfileIntW(kRoutingSection, L"BypassGame", 0, path.c_str()) != 0;
+    settings.routing.chatNoise = ParseName(ReadString(path, kRoutingSection, L"ChatNoiseSuppression", L"off"),
+                                           kNoiseNames, NoiseSuppression::Off);
     auto defaults = SplitList(ReadString(path, kRoutingSection, L"HybridDefaults", L""));
     if (defaults.size() == 5 && defaults[0] != L"-" && defaults[1] != L"-") {
         for (auto& id : defaults) {
@@ -1275,6 +1277,8 @@ void SaveSettings(const std::wstring& path, const Settings& settings) {
     SaveSoundDevices(path, settings);
     WritePrivateProfileStringW(kRoutingSection, L"Enabled", settings.routing.enabled ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"BypassGame", settings.routing.bypassGame ? L"1" : L"0", path.c_str());
+    WritePrivateProfileStringW(kRoutingSection, L"ChatNoiseSuppression",
+                               kNoiseNames[static_cast<int>(settings.routing.chatNoise)], path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"Game", settings.routing.game.c_str(), path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"Chat", settings.routing.chat.c_str(), path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"Output", settings.routing.output.c_str(), path.c_str());

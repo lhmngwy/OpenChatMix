@@ -1096,6 +1096,16 @@ Settings LoadSettings(const std::wstring& path) {
     LoadProfiles(path, settings);
     LoadSoundDevices(path, settings);
     settings.routing.enabled = GetPrivateProfileIntW(kRoutingSection, L"Enabled", 0, path.c_str()) != 0;
+    settings.routing.bypassGame = GetPrivateProfileIntW(kRoutingSection, L"BypassGame", 0, path.c_str()) != 0;
+    auto defaults = SplitList(ReadString(path, kRoutingSection, L"HybridDefaults", L""));
+    if (defaults.size() == 5 && defaults[0] != L"-" && defaults[1] != L"-") {
+        for (auto& id : defaults) {
+            if (id == L"-") {
+                id.clear();
+            }
+        }
+        settings.routing.hybridDefaults = std::move(defaults);
+    }
     settings.routing.game = ReadString(path, kRoutingSection, L"Game", L"");
     settings.routing.chat = ReadString(path, kRoutingSection, L"Chat", L"");
     settings.routing.output = ReadString(path, kRoutingSection, L"Output", L"");
@@ -1142,6 +1152,24 @@ Settings LoadSettings(const std::wstring& path) {
         }
     }
     return settings;
+}
+
+bool SaveHybridDefaults(const std::wstring& path, const std::vector<std::wstring>& defaults) {
+    auto fields = defaults;
+    for (auto& id : fields) {
+        if (id.empty()) {
+            id = L"-";
+        }
+    }
+    const std::wstring value = JoinList(fields);
+    return WritePrivateProfileStringW(kRoutingSection, L"HybridDefaults", value.c_str(), path.c_str()) &&
+           ReadString(path, kRoutingSection, L"HybridDefaults", L"") == value;
+}
+
+bool SaveRoutedApps(const std::wstring& path, const std::vector<std::wstring>& apps) {
+    const std::wstring value = JoinList(apps);
+    return WritePrivateProfileStringW(kRoutingSection, L"RoutedApps", value.c_str(), path.c_str()) &&
+           ReadString(path, kRoutingSection, L"RoutedApps", L"") == value;
 }
 
 void SaveSettings(const std::wstring& path, const Settings& settings) {
@@ -1246,6 +1274,7 @@ void SaveSettings(const std::wstring& path, const Settings& settings) {
     SaveProfiles(path, settings);
     SaveSoundDevices(path, settings);
     WritePrivateProfileStringW(kRoutingSection, L"Enabled", settings.routing.enabled ? L"1" : L"0", path.c_str());
+    WritePrivateProfileStringW(kRoutingSection, L"BypassGame", settings.routing.bypassGame ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"Game", settings.routing.game.c_str(), path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"Chat", settings.routing.chat.c_str(), path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"Output", settings.routing.output.c_str(), path.c_str());
@@ -1263,11 +1292,7 @@ void SaveSettings(const std::wstring& path, const Settings& settings) {
     WritePrivateProfileStringW(kRoutingSection, L"AutoRoute", settings.routing.autoRoute ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(kRoutingSection, L"HeadsetDevices", settings.routing.headsetDevices ? L"1" : L"0",
                                path.c_str());
-    std::wstring routed;
-    for (const auto& exe : settings.routing.routedApps) {
-        routed += (routed.empty() ? L"" : std::wstring(1, kPathSeparator)) + exe;
-    }
-    WritePrivateProfileStringW(kRoutingSection, L"RoutedApps", routed.c_str(), path.c_str());
+    SaveRoutedApps(path, settings.routing.routedApps);
     std::wstring ignored;
     for (const auto& exe : settings.ignoredApps) {
         ignored += (ignored.empty() ? L"" : std::wstring(1, kPathSeparator)) + exe;

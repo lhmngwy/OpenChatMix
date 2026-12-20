@@ -63,7 +63,8 @@ struct VirtualDevicePair {
 // The first two virtual cables that suit the Game and Chat roles: VB-Audio Virtual Cables A-D, then
 // VB-Audio Hi-Fi Cable and Virtual Audio Cable lines (both have free editions). The plain VB-Audio
 // "CABLE Input" and its "CABLE In 16ch" are never chosen: they typically carry a microphone chain.
-std::optional<VirtualDevicePair> FindVirtualDevices(const std::vector<AudioEndpoint>& endpoints);
+// With one requested cable, return it in the Game field.
+std::optional<VirtualDevicePair> FindVirtualDevices(const std::vector<AudioEndpoint>& endpoints, bool single = false);
 
 // SteelSeries Sonar devices (installed with SteelSeries GG). Even with GG closed, Sonar's processing in
 // the Windows audio engine forwards whatever plays on them to the headset, ahead of the device volume,

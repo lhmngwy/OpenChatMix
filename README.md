@@ -503,6 +503,16 @@ custom curve. If the current custom curve is not saved yet, it is first kept und
    *Default*. When the mode is turned off or OpenChatMix exits, these apps return to the default
    device. Turn the option off to choose devices yourself.
 
+**Bypass the Game cable.** In *Settings → Audio → Audio routing*, turn on *Bypass virtual cable for Game*
+under *Virtual device mode*. Choose a physical output and keep one virtual cable for Chat. Games play
+directly without OpenChatMix's cable latency, Game equalizer, or Game channel plugins. The Game Equalizer tab
+explains why its controls are unavailable without changing saved Game EQ settings. Chat still passes
+through its cable, and the ChatMix balance still controls both groups. The Game cable selection is kept
+for switching back. With device switching enabled, the physical Game output becomes the Windows default,
+and the Chat cable remains the communications default. If you manage app devices yourself, select the
+physical output for games and the cable for chat. The old Game cable stays available during the switch;
+an app that holds on to its previous output may need to be restarted.
+
 **A channel's own devices.** Turn off *Same as the output* on a channel's *Plays on* page, and the channel
 gets a list like the one in *Settings → Devices*: it plays on the first device there that is connected and
 switched on, moves to the next one when that device disconnects or its headset turns off, and comes back

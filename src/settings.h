@@ -46,6 +46,7 @@ struct ChannelOutput {
 // Virtual device mode: Game and Chat come from two playback devices and are mixed into the output.
 struct RoutingSettings {
     bool enabled = false;
+    bool bypassGame = false;
     std::wstring game;    // Endpoint IDs.
     std::wstring chat;
     std::wstring media;   // A virtual device of its own for the Media group, chosen by hand; empty: none.
@@ -60,6 +61,8 @@ struct RoutingSettings {
     bool manageDevices = true;
     std::wstring savedDefault;         // Default output and communications device before the mode
     std::wstring savedCommunications;  // took over; restored when it stops.
+    // Hybrid defaults: Game, Chat, then the previous Console, Multimedia and Communications defaults.
+    std::vector<std::wstring> hybridDefaults;
     // Apps are sent to the Game or Chat device by their group (per-app device in Windows).
     bool autoRoute = true;
     // Executables that got a per-app device from OpenChatMix; cleared again when the mode stops.
@@ -415,6 +418,8 @@ void SaveLogSetting(const std::wstring& path, bool log);
 
 Settings LoadSettings(const std::wstring& path);
 void SaveSettings(const std::wstring& path, const Settings& settings);
+bool SaveHybridDefaults(const std::wstring& path, const std::vector<std::wstring>& defaults);
+bool SaveRoutedApps(const std::wstring& path, const std::vector<std::wstring>& apps);
 
 // Apps that start in the Chat group (Discord, the Xbox party chat).
 bool IsDefaultChatApp(const std::wstring& exe);

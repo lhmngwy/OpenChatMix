@@ -663,6 +663,11 @@ constexpr std::array<const wchar_t*, kCount> kEnglish = {
     L"On",  // OptOn
     L"Quick actions on the Mixer",  // MixerColumn
     L"In a wide window: switches from the settings, the microphone and the devices beside ChatMix and the groups.",  // MixerColumnHint
+    L"Bypass virtual cable for Game",
+    L"Game plays directly, without its equalizer or plugins. Chat still needs a virtual cable.",
+    L"Direct output",
+    L"Chat adds",
+    L"Game EQ is unavailable while Game bypass is on.",
 };
 
 constexpr std::array<const wchar_t*, kCount> kUkrainian = {
@@ -1320,6 +1325,11 @@ constexpr std::array<const wchar_t*, kCount> kUkrainian = {
     L"Увімк.",
     L"Швидкі дії на Мікшері",
     L"У широкому вікні: перемикачі з налаштувань, мікрофон і пристрої поруч із ChatMix і групами.",
+    L"Обходити віртуальний кабель для гри",
+    L"Гра відтворюється напряму, без еквалайзера та плагінів. Для чату потрібен віртуальний кабель.",
+    L"Прямий вихід",
+    L"Затримка чату",
+    L"Еквалайзер гри недоступний, поки ввімкнено обхід для гри.",
 };
 
 constexpr std::array<const wchar_t*, kCount> kTurkish = {
@@ -1977,6 +1987,11 @@ constexpr std::array<const wchar_t*, kCount> kTurkish = {
     L"Açık",
     L"Mikserde hızlı işlemler",
     L"Geniş pencerede: ayarlardaki anahtarlar, mikrofon ve cihazlar ChatMix ile grupların yanında.",
+    L"Oyun için sanal kabloyu atla",
+    L"Oyun sesi ekolayzır veya eklenti olmadan doğrudan çalınır. Sohbet için sanal kablo gerekir.",
+    L"Doğrudan çıkış",
+    L"Sohbet gecikmesi",
+    L"Oyun için sanal kablo atlandığında oyun ekolayzırı kullanılamaz.",
 };
 
 constexpr std::array<const wchar_t*, kCount> kGerman = {
@@ -2634,6 +2649,11 @@ constexpr std::array<const wchar_t*, kCount> kGerman = {
     L"An",
     L"Schnellaktionen im Mixer",
     L"Im breiten Fenster: Schalter aus den Einstellungen, Mikrofon und Geräte neben ChatMix und den Gruppen.",
+    L"Virtuelles Kabel für Spiel umgehen",
+    L"Spielton läuft direkt, ohne Equalizer oder Plugins. Chat braucht weiterhin ein virtuelles Kabel.",
+    L"Direkte Ausgabe",
+    L"Chat-Verzögerung",
+    L"Der Spiel-Equalizer ist nicht verfügbar, solange das Spiel das virtuelle Kabel umgeht.",
 };
 
 constexpr bool IsComplete(const std::array<const wchar_t*, kCount>& table) {

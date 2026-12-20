@@ -8,3 +8,7 @@ tools/icongen/obj/
 *.ilk
 OpenChatMix.ini
 OpenChatMix.log
+.env
+.env.*
+!.env.example
+.tokensave/

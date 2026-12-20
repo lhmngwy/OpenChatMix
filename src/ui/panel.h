@@ -64,6 +64,7 @@ struct DeviceView {
 // Virtual device mode as shown in the panel.
 struct RoutingView {
     bool enabled = false;
+    bool bypassGame = false;
     std::wstring ids[kRoutingSlots];  // Indexed by RoutingSlot; an empty output means the headset.
     std::wstring names[kRoutingSlots];
     bool mediaRouted = false;         // Media has a device of its own and the group is on.
@@ -181,6 +182,7 @@ public:
     virtual void OnExtraEqualizerPreset(ExtraEqualizer which, int index) = 0;
     virtual void OnExtraEqualizerCurve(ExtraEqualizer which, const EqCurve& curve) = 0;
     virtual void OnRoutingEnabled(bool enabled) = 0;
+    virtual void OnRoutingBypassGame(bool enabled) = 0;
     // For a channel's output slot (GameOutput and the others) an empty id follows the output, and a device goes first
     // in the channel's own order.
     virtual void OnRoutingDevice(RoutingSlot slot, const std::wstring& id) = 0;
@@ -618,6 +620,7 @@ private:
     // Channels the equalizer page offers: Game and Chat in virtual device mode, the microphone while
     // its chain is on.
     std::vector<EqChannel> EqChannels() const;
+    bool GameEqBypassed() const { return routing_.enabled && routing_.bypassGame; }
     void EditEq(const std::function<void(ParametricEq&)>& edit);
     void EditEffects(const std::function<void(EqEffects&)>& edit);
     void ApplyEqPreset(const NamedEq& preset);

@@ -134,8 +134,8 @@ std::optional<float> ParseTyped(std::wstring text) {
 std::vector<EqChannel> Panel::EqChannels() const {
     std::vector<EqChannel> channels;
     if (routing_.enabled) {
-        // Game and Chat playing straight on a headset's own devices pass nothing through OpenChatMix.
-        if (!routing_.ownDevices || !routing_.ids[static_cast<int>(RoutingSlot::Game)].empty()) {
+        // Bypass keeps a notice-only Game tab; direct headset channels otherwise have no OpenChatMix EQ tab.
+        if (GameEqBypassed() || !routing_.ownDevices || !routing_.ids[static_cast<int>(RoutingSlot::Game)].empty()) {
             channels.push_back(EqChannel::Game);
         }
         if (!routing_.ownDevices || !routing_.ids[static_cast<int>(RoutingSlot::Chat)].empty()) {
@@ -355,12 +355,17 @@ void Panel::DrawEqualizerPage() {
     DrawSegmented({segmentsLeft, (kHeaderHeight - design::kControlHeight) / 2.0f, segmentsRight,
                    (kHeaderHeight + design::kControlHeight) / 2.0f},
                   kIdEqChannel, labels, selected,
-                  colors.container, colors.onContainer, [this, channels](int index) {
-                      eqChannel_ = channels[index];
+                   colors.container, colors.onContainer, [this, channels](int index) {
+                       eqChannel_ = channels[index];
                       eqBand_ = 0;
                       LoadEqLibrary(eqChannel_);
                       Invalidate();
-                  });
+                   });
+
+    if (GameEqBypassed() && eqChannel_ == EqChannel::Game) {
+        PageHint(T(Text::GameEqBypassed), kHeaderHeight);
+        return;
+    }
 
     const EqChannelSettings& state = EqChannelState();
     // A wide window sets the band editor, the effects and the plugins side by side, and the graph takes the height they
@@ -373,7 +378,7 @@ void Panel::DrawEqualizerPage() {
     float graphHeight = kGraphHeight;
     if (columns > 1 && eqColumnsHeight_ > 0.0f) {
         graphHeight = std::max(kGraphMinHeight, height_ - kHeaderHeight - kGraphHeaderHeight - design::kSpace1 -
-                                                    eqColumnsHeight_ - kScrollPadding);
+                                                     eqColumnsHeight_ - kScrollPadding);
     }
     const D2D1_RECT_F card = Card(kHeaderHeight, kGraphHeaderHeight + graphHeight);
 
@@ -827,6 +832,10 @@ float Panel::DrawBandEditor(float y, const ParametricEq& eq, const EqEditor& edi
 void Panel::DrawEqPresets() {
     const Palette& p = P();
     DrawHeader(T(Text::Presets), ChannelName(eqChannel_));
+    if (GameEqBypassed() && eqChannel_ == EqChannel::Game) {
+        PageHint(T(Text::GameEqBypassed), kHeaderHeight);
+        return;
+    }
     float y = BeginScroll(Page::EqPresets, kHeaderHeight);
 
     // Three tonal buttons as a standard button group: 8 DIP apart.

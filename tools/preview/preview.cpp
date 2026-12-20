@@ -496,9 +496,17 @@ void PushRouting() {
     view.mediaRouted = routing.enabled && g.settings.mediaGroup && !routing.media.empty();
     view.auxRouted = routing.enabled && g.settings.auxGroup && !routing.aux.empty();
     view.manageDevices = routing.manageDevices;
+    view.bypassGame = routing.bypassGame;
+    if (routing.bypassGame) {
+        set(ui::RoutingSlot::Game, L"", L"");
+        view.directNames[0] = named(view.ids[static_cast<int>(ui::RoutingSlot::GameOutput)],
+                                    named(routing.output, Current().name).c_str());
+        view.directNames[1].clear();
+    }
     if (routing.enabled) {
         view.running = true;
-        view.status = std::wstring(T(Text::RoutingRunning)) + L" · " + T(Text::AddsLatency) + L" ~12 " +
+        view.status = std::wstring(T(Text::RoutingRunning)) + L" · " +
+                      T(routing.bypassGame ? Text::ChatLatency : Text::AddsLatency) + L" ~12 " +
                       T(Text::MillisecondsShort);
     }
     g.panel->SetRouting(view);
@@ -823,6 +831,12 @@ public:
     }
     void OnRoutingEnabled(bool enabled) override {
         g.settings.routing.enabled = enabled;
+        Save();
+        PushSettings();
+        PushRouting();
+    }
+    void OnRoutingBypassGame(bool enabled) override {
+        g.settings.routing.bypassGame = enabled;
         Save();
         PushSettings();
         PushRouting();

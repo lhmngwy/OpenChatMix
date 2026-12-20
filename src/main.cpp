@@ -89,6 +89,7 @@ constexpr UINT_PTR kTimerOutputSound = 20;
 constexpr UINT_PTR kTimerAudioUse = 21;
 constexpr UINT_PTR kTimerProfileHeadset = 22;
 constexpr UINT_PTR kTimerHeadsetQueue = 23;
+constexpr UINT_PTR kTimerAppRouteRetry = 24;
 constexpr UINT kStartupLightDelayMs = 150;  // Settle time after device.Start() before pushing saved light zones.
 constexpr UINT kTrayFrameMs = 15;  // About one frame of a 60 Hz display; the tray needs no more.
 constexpr UINT kMicRetryMs = 3000;
@@ -201,6 +202,7 @@ public:
     void OnExtraEqualizerPreset(ExtraEqualizer which, int index) override;
     void OnExtraEqualizerCurve(ExtraEqualizer which, const EqCurve& curve) override;
     void OnRoutingEnabled(bool enabled) override;
+    void OnRoutingBypassGame(bool enabled) override;
     void OnRoutingDevice(ui::RoutingSlot slot, const std::wstring& id) override;
     void OnRoutingMove(ui::RoutingSlot slot, size_t from, size_t to) override;
     void OnRoutingExclude(ui::RoutingSlot slot, const std::wstring& id, bool excluded) override;
@@ -1365,7 +1367,7 @@ RoutingPlan CurrentRoutingPlan() {
         }
         return output;
     };
-    RoutingPlan plan{routing.game,
+    RoutingPlan plan{routing.bypassGame ? L"" : routing.game,
                      routing.chat,
                      MediaRouted() ? routing.media : L"",
                      resolve(routing.gameOutput),
@@ -1373,13 +1375,29 @@ RoutingPlan CurrentRoutingPlan() {
                      resolve(routing.mediaOutput),
                      AuxRouted() ? routing.aux : L"",
                      resolve(routing.auxOutput)};
+    if (routing.bypassGame && std::none_of(endpoints.begin(), endpoints.end(), [&](const AudioEndpoint& endpoint) {
+            return endpoint.id == plan.gameOutput && !IsVirtualEndpoint(endpoint);
+        })) {
+        plan.gameOutput.clear();
+    }
     return plan;
 }
+
+constexpr bool RoutingSourcesReady(bool bypass, bool headset, bool game, bool chat) {
+    return bypass ? chat : (headset || (game && chat));
+}
+
+static_assert(RoutingSourcesReady(true, false, false, true));
+static_assert(!RoutingSourcesReady(true, true, false, false));
+static_assert(!RoutingSourcesReady(false, false, false, true));
+static_assert(RoutingSourcesReady(false, true, false, false));
 
 // Why a plan cannot run, or nothing: every device chosen (Game and Chat may do without one, see
 // DirectChannelsAllowed), the sources apart from each other, and no channel playing into a source.
 std::optional<Text> RoutingProblem(const RoutingPlan& plan) {
-    if (((plan.game.empty() || plan.chat.empty()) && !DirectChannelsAllowed()) || plan.gameOutput.empty() ||
+    const bool bypass = g_app.settings.routing.bypassGame;
+    const bool headset = !bypass && (plan.game.empty() || plan.chat.empty()) && DirectChannelsAllowed();
+    if (!RoutingSourcesReady(bypass, headset, !plan.game.empty(), !plan.chat.empty()) || plan.gameOutput.empty() ||
         plan.chatOutput.empty() || (!plan.media.empty() && plan.mediaOutput.empty()) ||
         (!plan.aux.empty() && plan.auxOutput.empty())) {
         return Text::RoutingNeedsDevices;
@@ -1412,27 +1430,38 @@ std::optional<Text> RoutingProblem(const RoutingPlan& plan) {
 void AcquireRoutingDevices() {
     RoutingSettings& routing = g_app.settings.routing;
     const RoutingPlan plan = CurrentRoutingPlan();
-    const std::wstring game = routing.game.empty() ? plan.gameOutput : routing.game;
-    const std::wstring chat = routing.chat.empty() ? plan.chatOutput : routing.chat;
-    if (g_app.routingDevicesAcquired || !routing.enabled || !routing.manageDevices || game.empty() || chat.empty() ||
-        game == chat || ((routing.game.empty() || routing.chat.empty()) && !DirectChannelsAllowed())) {
+    const std::wstring& game = plan.game.empty() ? plan.gameOutput : plan.game;
+    const std::wstring& chat = plan.chat.empty() ? plan.chatOutput : plan.chat;
+    if (g_app.routingDevicesAcquired || !routing.enabled || !routing.manageDevices || game == chat ||
+        RoutingProblem(plan) || (routing.bypassGame && !IsVirtualDeviceId(chat)) || !routing.hybridDefaults.empty()) {
         return;
     }
     // Saved before the devices are enabled: Windows may make a device that comes back the default at
     // once. A device saved by an earlier run is kept while the default still points at one of ours.
-    if (const std::wstring current = DefaultRenderEndpoint(eConsole); !IsRoutingDevice(current)) {
-        routing.savedDefault = current;
+    if (routing.bypassGame) {
+        std::vector<std::wstring> defaults{game, chat, DefaultRenderEndpoint(eConsole),
+                                           DefaultRenderEndpoint(eMultimedia), DefaultRenderEndpoint(eCommunications)};
+        if (std::any_of(defaults.begin(), defaults.end(), [](const std::wstring& id) { return id.empty(); }) ||
+            !SaveHybridDefaults(g_app.iniPath, defaults)) {
+            g_app.routingDeviceError = true;
+            Log("routing: could not save Windows defaults; devices left untouched");
+            return;
+        }
+        routing.hybridDefaults = std::move(defaults);
+    } else {
+        if (const std::wstring current = DefaultRenderEndpoint(eConsole); !current.empty() && !IsRoutingDevice(current)) {
+            routing.savedDefault = current;
+        }
+        if (const std::wstring current = DefaultRenderEndpoint(eCommunications); !IsRoutingDevice(current)) {
+            routing.savedCommunications = current;
+        }
+        Save();
     }
-    if (const std::wstring current = DefaultRenderEndpoint(eCommunications); !IsRoutingDevice(current)) {
-        routing.savedCommunications = current;
-    }
-    bool ok = routing.game.empty() || SetEndpointEnabled(routing.game, true);
-    ok = (routing.chat.empty() || SetEndpointEnabled(routing.chat, true)) && ok;
-    if (MediaRouted() && routing.media != routing.game && routing.media != routing.chat) {
-        ok = SetEndpointEnabled(routing.media, true) && ok;
-    }
-    if (AuxRouted() && routing.aux != routing.game && routing.aux != routing.chat && routing.aux != routing.media) {
-        ok = SetEndpointEnabled(routing.aux, true) && ok;
+    bool ok = true;
+    for (const std::wstring* id : {&plan.game, &plan.chat, &plan.media, &plan.aux}) {
+        if (!id->empty()) {
+            ok = SetEndpointEnabled(*id, true) && ok;
+        }
     }
     ok = SetDefaultRenderEndpoint(game, eConsole) && ok;
     ok = SetDefaultRenderEndpoint(game, eMultimedia) && ok;
@@ -1440,44 +1469,65 @@ void AcquireRoutingDevices() {
     g_app.routingDevicesAcquired = true;
     g_app.routingDeviceError = !ok;
     Log("routing devices switched on%s", ok ? "" : " with errors");
-    Save();
 }
 
 // Restores the previous default devices; disable also switches the Game and Chat devices off.
 void ReleaseRoutingDevices(bool disable) {
-    if (!g_app.routingDevicesAcquired) {
+    RoutingSettings& routing = g_app.settings.routing;
+    const bool acquired = g_app.routingDevicesAcquired;
+    if (!acquired && routing.hybridDefaults.empty()) {
         return;
     }
     g_app.routingDevicesAcquired = false;
-    const RoutingSettings& routing = g_app.settings.routing;
     const std::vector<AudioEndpoint> endpoints = ListRenderEndpoints();
     const std::wstring fallback = RoutingOutputId(endpoints);
     auto usable = [&](const std::wstring& id) {
         return !IsRoutingDevice(id) && std::any_of(endpoints.begin(), endpoints.end(),
                                                    [&](const AudioEndpoint& endpoint) { return endpoint.id == id; });
     };
-    bool ok = true;
-    auto restore = [&](const std::wstring& saved, ERole role) {
+    auto restore = [&](const std::wstring& saved, ERole role, const std::wstring& managed = L"") {
         // A default the user picked while the mode ran stays.
-        if (!IsRoutingDevice(DefaultRenderEndpoint(role))) {
-            return;
+        const std::wstring current = DefaultRenderEndpoint(role);
+        if (!managed.empty() && current.empty()) {
+            return false;
         }
-        const std::wstring target = usable(saved) ? saved : fallback;
-        if (!target.empty()) {
-            ok = SetDefaultRenderEndpoint(target, role) && ok;
+        if (managed.empty() ? !IsRoutingDevice(current) : current != managed) {
+            return true;
         }
+        const bool connected = std::any_of(endpoints.begin(), endpoints.end(),
+                                           [&](const AudioEndpoint& endpoint) { return endpoint.id == saved; });
+        const bool useSaved = saved == current || (managed.empty() ? usable(saved) : connected);
+        const std::wstring& target = useSaved ? saved : fallback;
+        if (!managed.empty() && !useSaved && target == current) {
+            return false;
+        }
+        return !target.empty() && (target == current || SetDefaultRenderEndpoint(target, role));
     };
-    restore(routing.savedDefault, eConsole);
-    restore(routing.savedDefault, eMultimedia);
-    restore(routing.savedCommunications, eCommunications);
-    if (disable) {
+    const auto& defaults = routing.hybridDefaults;
+    bool ok;
+    if (!defaults.empty()) {
+        const bool console = restore(defaults[2], eConsole, defaults[0]);
+        const bool multimedia = restore(defaults[3], eMultimedia, defaults[0]);
+        const bool communications = restore(defaults[4], eCommunications, defaults[1]);
+        ok = console && multimedia && communications && SaveHybridDefaults(g_app.iniPath, {});
+        if (ok) {
+            routing.hybridDefaults.clear();
+        }
+    } else {
+        const bool console = restore(routing.savedDefault, eConsole);
+        const bool multimedia = restore(routing.savedDefault, eMultimedia);
+        ok = restore(routing.savedCommunications, eCommunications) && console && multimedia;
+    }
+    if (disable && acquired && ok) {
         for (const std::wstring* id : {&routing.game, &routing.chat, &routing.media, &routing.aux}) {
             // A device shared with a channel before it is that channel's.
             const bool shared =
-                (id == &routing.media && (routing.media == routing.game || routing.media == routing.chat)) ||
+                (id == &routing.media && ((!routing.bypassGame && routing.media == routing.game) ||
+                                          routing.media == routing.chat)) ||
                 (id == &routing.aux &&
-                 (routing.aux == routing.game || routing.aux == routing.chat || routing.aux == routing.media));
-            if (id->empty() || shared) {
+                 ((!routing.bypassGame && routing.aux == routing.game) || routing.aux == routing.chat ||
+                  routing.aux == routing.media));
+            if (id->empty() || (routing.bypassGame && id == &routing.game) || shared) {
                 continue;
             }
             if (IsVirtualDeviceId(*id)) {
@@ -1528,6 +1578,20 @@ void DropSonarDevices() {
 // equalizer and plugins, and none are chosen while it is away either.
 void AssignVirtualDevices() {
     RoutingSettings& routing = g_app.settings.routing;
+    if (routing.bypassGame) {
+        if (routing.chat.empty()) {
+            auto endpoints = ListRenderEndpoints(true);
+            std::erase_if(endpoints, [&](const AudioEndpoint& endpoint) {
+                return endpoint.id == routing.game || endpoint.id == routing.media || endpoint.id == routing.aux ||
+                       endpoint.id == g_app.settings.mic.output;
+            });
+            if (const auto cable = FindVirtualDevices(endpoints, true)) {
+                routing.chat = cable->game.id;
+                Save();
+            }
+        }
+        return;
+    }
     if (!routing.game.empty() || !routing.chat.empty()) {
         return;
     }
@@ -1564,12 +1628,14 @@ void UpdateRouting() {
     const RoutingSettings& routing = g_app.settings.routing;
     ui::RoutingView view;
     view.enabled = routing.enabled;
+    view.bypassGame = routing.bypassGame;
     auto set = [&](ui::RoutingSlot slot, const std::wstring& id, const std::wstring& name) {
         view.ids[static_cast<int>(slot)] = id;
         view.names[static_cast<int>(slot)] = name;
     };
     const std::wstring outputId = RoutingOutputId(ListRenderEndpoints());
-    set(ui::RoutingSlot::Game, routing.game, nameOf(routing.game));
+    set(ui::RoutingSlot::Game, routing.bypassGame ? L"" : routing.game,
+        routing.bypassGame ? L"" : nameOf(routing.game));
     set(ui::RoutingSlot::Chat, routing.chat, nameOf(routing.chat));
     set(ui::RoutingSlot::Media, routing.media, routing.media.empty() ? L"" : nameOf(routing.media));
     set(ui::RoutingSlot::Aux, routing.aux, routing.aux.empty() ? L"" : nameOf(routing.aux));
@@ -1615,24 +1681,25 @@ void UpdateRouting() {
     view.auxRouted = AuxRouted();
     view.manageDevices = routing.manageDevices;
     view.ownDevices = DirectChannelsAllowed();
-    if (view.ownDevices) {
-        view.directNames[0] = routing.game.empty() ? nameOf(plan.gameOutput) : L"";
-        view.directNames[1] = routing.chat.empty() ? nameOf(plan.chatOutput) : L"";
+    if (view.ownDevices || routing.bypassGame) {
+        view.directNames[0] = plan.game.empty() ? nameOf(plan.gameOutput) : L"";
+        view.directNames[1] = !routing.bypassGame && plan.chat.empty() ? nameOf(plan.chatOutput) : L"";
     }
     view.cablesMissing =
-        !view.ownDevices && (routing.game.empty() || routing.chat.empty()) && !FindVirtualDevices(endpoints);
+        !routing.bypassGame && !view.ownDevices && (plan.game.empty() || plan.chat.empty()) &&
+        !FindVirtualDevices(endpoints);
     if (routing.enabled) {
         if (g_app.router.IsPaused()) {
             view.status = T(Text::RoutingPaused);
         } else if (g_app.router.IsRunning()) {
             view.status = T(Text::RoutingRunning);
             if (const int latency = g_app.router.LatencyMs(); latency > 0) {
-                view.status += std::wstring(L" · ") + T(Text::AddsLatency) + L" ~" + std::to_wstring(latency) + L" " +
-                               T(Text::MillisecondsShort);
+                view.status += std::wstring(L" · ") + T(routing.bypassGame ? Text::ChatLatency : Text::AddsLatency) +
+                               L" ~" + std::to_wstring(latency) + L" " + T(Text::MillisecondsShort);
             }
         } else {
             view.error = true;
-            const std::optional<Text> problem = RoutingProblem(CurrentRoutingPlan());
+            const std::optional<Text> problem = RoutingProblem(plan);
             view.status = T(problem.value_or(Text::RoutingDeviceMissing));
         }
         if (g_app.routingDeviceError) {
@@ -1663,13 +1730,25 @@ void StartRouting() {
     if (routing.enabled) {
         DropSonarDevices();
         AssignVirtualDevices();
+        if (!routing.hybridDefaults.empty()) {
+            const RoutingPlan plan = CurrentRoutingPlan();
+            if (!g_app.routingDevicesAcquired || !routing.bypassGame || !routing.manageDevices ||
+                routing.hybridDefaults[0] != plan.gameOutput || routing.hybridDefaults[1] != plan.chat) {
+                ReleaseRoutingDevices(false);
+            }
+        }
         AcquireRoutingDevices();
         // The Media and Aux devices may come into use after the others were taken over, with their groups.
-        if (MediaRouted() && routing.manageDevices) {
+        const bool managed = routing.manageDevices &&
+                             (g_app.routingDevicesAcquired || (!routing.bypassGame && routing.hybridDefaults.empty()));
+        if (MediaRouted() && managed) {
             SetEndpointEnabled(routing.media, true);
         }
-        if (AuxRouted() && routing.manageDevices) {
+        if (AuxRouted() && managed) {
             SetEndpointEnabled(routing.aux, true);
+        }
+        if (routing.bypassGame) {
+            RouteApps();
         }
         UpdateMixerEndpoints();
         const RoutingPlan plan = CurrentRoutingPlan();
@@ -1679,12 +1758,12 @@ void StartRouting() {
             // App volumes may carry the balance from the time the streams were not running; a channel without a
             // bridge gets it back on its apps.
             g_app.mixer.ResetVolumes();
-            ApplyLevels();
             PushEqualizers();
             Log("routing started");
         } else {
             Log("routing not started");
         }
+        ApplyLevels();
         RouteApps();
     }
     SyncOutputPlugins();
@@ -2137,19 +2216,18 @@ void UpdateMixerEndpoints() {
     const RoutingSettings& routing = g_app.settings.routing;
     std::vector<std::wstring> extra;
     if (routing.enabled) {
-        for (const std::wstring* id : {&routing.game, &routing.chat, &routing.media, &routing.aux}) {
+        const RoutingPlan plan = CurrentRoutingPlan();
+        for (const std::wstring* id : {&plan.game, &plan.chat, &routing.media, &routing.aux}) {
             if (!id->empty()) {
                 extra.push_back(*id);
             }
         }
-        if ((routing.game.empty() || routing.chat.empty()) && DirectChannelsAllowed()) {
-            const RoutingPlan plan = CurrentRoutingPlan();
-            if (routing.game.empty()) {
-                extra.push_back(plan.gameOutput);
-            }
-            if (routing.chat.empty()) {
-                extra.push_back(plan.chatOutput);
-            }
+        const bool headset = !routing.bypassGame && (plan.game.empty() || plan.chat.empty()) && DirectChannelsAllowed();
+        if (plan.game.empty() && (routing.bypassGame || headset)) {
+            extra.push_back(plan.gameOutput);
+        }
+        if (plan.chat.empty() && headset) {
+            extra.push_back(plan.chatOutput);
         }
         g_app.mixer.SetExtraEndpoints(std::move(extra));
         return;
@@ -2214,24 +2292,52 @@ void RememberRouted(const std::wstring& exe, bool routed) {
     }
 }
 
+// Owned policies can point at an endpoint that is no longer bound to the mixer.
+std::vector<ProcessApp> RoutingCandidates() {
+    auto apps = g_app.mixer.ActiveApps();
+    const auto& owned = g_app.settings.routing.routedApps;
+    if (owned.empty()) {
+        return apps;
+    }
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return apps;
+    }
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+        const auto matches = [&](const std::wstring& exe) { return _wcsicmp(exe.c_str(), entry.szExeFile) == 0; };
+        if (entry.th32ProcessID != GetCurrentProcessId() && std::any_of(owned.begin(), owned.end(), matches) &&
+            std::none_of(apps.begin(), apps.end(), [&](const ProcessApp& app) { return matches(app.exe); })) {
+            apps.push_back({entry.szExeFile, L"", entry.th32ProcessID});
+        }
+    }
+    CloseHandle(snapshot);
+    return apps;
+}
+
 // Chat apps play on the Chat device and Media apps on the Media device when it has one; the others follow
 // the default device, which is the Game device while devices are managed, or get the Game device
 // explicitly otherwise. Game or Chat without a device plays on the headset's own device instead.
 void RouteApps() {
     const RoutingSettings& routing = g_app.settings.routing;
     const bool direct = DirectGroupOutputs();
-    const bool channels = (!routing.game.empty() && !routing.chat.empty()) || DirectChannelsAllowed();
-    if (!g_app.appRouting.Available() || (!direct && (!routing.enabled || !routing.autoRoute || !channels))) {
+    if (!g_app.appRouting.Available() ||
+        (!direct && (!routing.enabled || !routing.autoRoute ||
+                     (routing.bypassGame && routing.manageDevices && !g_app.routingDevicesAcquired)))) {
         return;
     }
     const std::vector<AudioEndpoint> connected = direct ? ListRenderEndpoints() : std::vector<AudioEndpoint>{};
     const RoutingPlan plan = direct ? RoutingPlan{} : CurrentRoutingPlan();
-    const std::wstring& gameDevice = routing.game.empty() ? plan.gameOutput : routing.game;
-    const std::wstring& chatDevice = routing.chat.empty() ? plan.chatOutput : routing.chat;
+    if (!direct && RoutingProblem(plan)) {
+        return;
+    }
+    const std::wstring& gameDevice = plan.game.empty() ? plan.gameOutput : plan.game;
+    const std::wstring& chatDevice = plan.chat.empty() ? plan.chatOutput : plan.chat;
     // Apps left out of ChatMix play where the mix goes, past the virtual devices; without them, on the default.
     const std::wstring& outside = plan.gameOutput;
     bool changed = false;
-    for (const auto& app : g_app.mixer.ActiveApps()) {
+    for (const auto& app : RoutingCandidates()) {
         if (app.pid == 0) {
             continue;
         }
@@ -2245,13 +2351,22 @@ void RouteApps() {
                                     : chat   ? chatDevice
                                     : media  ? routing.media
                                     : aux    ? routing.aux
-                                             : (routing.manageDevices ? L"" : gameDevice);
+                                              : (routing.manageDevices && !routing.bypassGame ? L"" : gameDevice);
         const auto now = g_app.routedNow.find(app.exe);
         const bool listed = std::any_of(routing.routedApps.begin(), routing.routedApps.end(), [&](const std::wstring& exe) {
             return _wcsicmp(exe.c_str(), app.exe.c_str()) == 0;
         });
         if (now != g_app.routedNow.end() ? now->second == target : (target.empty() && !listed)) {
             continue;
+        }
+        if (!target.empty() && !listed) {
+            // One of the two writes can succeed even if the other fails.
+            RememberRouted(app.exe, true);
+            if (!SaveRoutedApps(g_app.iniPath, routing.routedApps)) {
+                RememberRouted(app.exe, false);
+                SetTimer(g_app.window, kTimerAppRouteRetry, kRoutingRetryMs, nullptr);
+                continue;
+            }
         }
         if (g_app.appRouting.Route(app.pid, target)) {
             g_app.routedNow[app.exe] = target;
@@ -2264,6 +2379,9 @@ void RouteApps() {
                 : media        ? "Media"
                 : aux          ? "Aux"
                                : "Game");
+        } else {
+            g_app.routedNow.erase(app.exe);
+            SetTimer(g_app.window, kTimerAppRouteRetry, kRoutingRetryMs, nullptr);
         }
     }
     if (changed) {
@@ -2278,15 +2396,19 @@ void UnrouteApps() {
         return;
     }
     bool changed = false;
-    for (const auto& app : g_app.mixer.ActiveApps()) {
+    for (const auto& app : RoutingCandidates()) {
         const std::vector<std::wstring>& list = g_app.settings.routing.routedApps;
         const bool listed = std::any_of(list.begin(), list.end(), [&](const std::wstring& exe) {
             return _wcsicmp(exe.c_str(), app.exe.c_str()) == 0;
         });
-        if (listed && app.pid && g_app.appRouting.Route(app.pid, L"")) {
-            RememberRouted(app.exe, false);
-            changed = true;
-            Log("routing of %s cleared", Utf8(app.exe).c_str());
+        if (listed && app.pid) {
+            if (g_app.appRouting.Route(app.pid, L"")) {
+                RememberRouted(app.exe, false);
+                changed = true;
+                Log("routing of %s cleared", Utf8(app.exe).c_str());
+            } else {
+                SetTimer(g_app.window, kTimerAppRouteRetry, kRoutingRetryMs, nullptr);
+            }
         }
     }
     g_app.routedNow.clear();
@@ -2672,9 +2794,8 @@ void HoldIdleScreen(ULONGLONG now, ULONGLONG until, const char* reason) {
 // since Chat plays into a device of its own, else the headset. For any sound the headset, which hears all of it.
 void ListenForVisualizer() {
     const bool media = g_app.settings.visualizer.mediaOnly;
-    const RoutingSettings& routing = g_app.settings.routing;
-    const bool game = media && routing.enabled && g_app.router.IsRunning() && !routing.game.empty();
-    const std::wstring endpoint = game ? routing.game : g_app.mixer.OutputEndpointId();
+    const bool game = media && g_app.router.IsRunning() && g_app.router.Routes(EqChannel::Game);
+    const std::wstring endpoint = game ? g_app.router.Plan().game : g_app.mixer.OutputEndpointId();
     const std::vector<DWORD> processes = media ? g_app.media.PlayingProcesses() : std::vector<DWORD>{};
     if (g_app.audioTap->Listens(endpoint, processes)) {
         return;
@@ -3292,7 +3413,8 @@ void ConnectDevice() {
         routing.headsetDevices = false;
         Save();
     }
-    if (routing.enabled && (routing.output.empty() || routing.game.empty() || routing.chat.empty())) {
+    if (routing.enabled && (routing.output.empty() || (!routing.bypassGame && routing.game.empty()) ||
+                            routing.chat.empty())) {
         StartRouting();
     } else if (!routing.enabled) {
         // Apps that already play move to the devices of a headset that mixes by its dial.
@@ -3999,6 +4121,21 @@ void Host::OnRoutingEnabled(bool enabled) {
         UpdateStatus();
         PushSettings();
     }
+}
+
+void Host::OnRoutingBypassGame(bool enabled) {
+    RoutingSettings& routing = g_app.settings.routing;
+    if (!routing.enabled || routing.bypassGame == enabled) {
+        return;
+    }
+    g_app.router.Stop();
+    ReleaseRoutingDevices(false);
+    routing.bypassGame = enabled;
+    Save();
+    // Keep the old cable available: some Windows apps open the new device only on their next stream.
+    RouteApps();
+    StartRouting();
+    PushSettings();
 }
 
 ChannelOutput* ChannelOutputOf(ui::RoutingSlot slot);
@@ -5471,7 +5608,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (!g_app.settings.routing.enabled) {
                 SyncAppRouting();
             }
-            if (g_app.settings.routing.enabled && !g_app.router.IsRunning()) {
+            const RoutingSettings& routing = g_app.settings.routing;
+            const bool recovering = !g_app.routingDevicesAcquired && !routing.hybridDefaults.empty();
+            if (recovering && (!routing.enabled || !routing.manageDevices)) {
+                ReleaseRoutingDevices(false);
+            }
+            if (routing.enabled && (!g_app.router.IsRunning() || (recovering && routing.manageDevices))) {
                 StartRouting();
             }
             FollowOutputPriority();
@@ -5531,6 +5673,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (g_app.settings.routing.enabled && !g_app.router.IsRunning()) {
                 StartRouting();
             }
+        } else if (wParam == kTimerAppRouteRetry) {
+            SyncAppRouting();
         } else if (wParam == kTimerHeadsetQueue) {
             if (!g_app.pacedHeadsetCommands.empty() && g_app.device.IsOpen() && g_app.features) {
                 auto cmd = std::move(g_app.pacedHeadsetCommands.front());
@@ -5771,6 +5915,9 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     g_app.ggWatch.SetHeartbeats(g_app.settings.ggHeartbeats);
     SetTimer(g_app.window, kTimerGgWatch, kGgWatchMs, nullptr);
     g_app.mixer.Init(g_app.window);
+    if (!g_app.settings.routing.hybridDefaults.empty()) {
+        ReleaseRoutingDevices(false);
+    }
     ConnectDevice();
     // Add-ons that draw nothing run without a headset too.
     UpdateAddOns();

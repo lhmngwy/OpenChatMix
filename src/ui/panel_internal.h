@@ -251,6 +251,7 @@ enum : uint32_t {
     kIdMixerCards,
     kIdTrayShown,
     kIdMixerColumn,
+    kIdRoutingBypassGame,
     kIdHotkeyRow = 40,
     kIdAddGroup = 60,
     kIdLanguage = 70,

@@ -66,9 +66,10 @@ bool Panel::UndoEqualizer(bool redo) {
     }
     std::vector<UndoStep>& from = redo ? redo_ : undo_;
     std::vector<UndoStep>& to = redo ? undo_ : redo_;
-    // Only the steps of the page in view; the other page's stay for it.
-    const auto found = std::find_if(from.rbegin(), from.rend(), [headset](const UndoStep& step) {
-        return step.headset == headset;
+    // Leave the other page's and bypassed Game's steps in their history.
+    const bool bypass = GameEqBypassed();
+    const auto found = std::find_if(from.rbegin(), from.rend(), [headset, bypass](const UndoStep& step) {
+        return step.headset == headset && (headset || !bypass || step.channel != EqChannel::Game);
     });
     if (found == from.rend() || (headset && !features_)) {
         return false;

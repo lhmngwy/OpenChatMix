@@ -662,6 +662,11 @@ enum class Text {
     OptOn,
     MixerColumn,
     MixerColumnHint,
+    RoutingBypassGame,
+    RoutingBypassGameHint,
+    RoutingDirect,
+    ChatLatency,
+    GameEqBypassed,
     Count,
 };
 

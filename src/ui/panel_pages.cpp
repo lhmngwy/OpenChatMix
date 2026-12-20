@@ -935,6 +935,9 @@ float Panel::DrawRoutingSettings(float y) {
                    T(Text::RoutingModeHint)),
     };
     if (on) {
+        rows.push_back(SwitchItem(kIdRoutingBypassGame, T(Text::RoutingBypassGame), routing_.bypassGame,
+                                  [this] { host_.OnRoutingBypassGame(!routing_.bypassGame); },
+                                  T(Text::RoutingBypassGameHint)));
         if (routing_.cablesMissing) {
             rows.push_back(HintItem(T(Text::RoutingNoCables)));
         }
@@ -948,11 +951,15 @@ float Panel::DrawRoutingSettings(float y) {
             // The device, and where it plays when that is not the shared output.
             const std::wstring& device = routing_.names[static_cast<int>(kDevices[channel])];
             const int output = static_cast<int>(kOutputs[channel]);
-            const bool own = channel < 2 && device.empty() && routing_.ownDevices;
-            std::wstring subtitle = own ? std::wstring(T(Text::RoutingOwnDevice))
+            const bool bypass = channel == 0 && routing_.bypassGame;
+            const bool own = channel < 2 && device.empty() && routing_.ownDevices && !routing_.bypassGame;
+            std::wstring subtitle = bypass         ? std::wstring(T(Text::RoutingDirect))
+                                    : own           ? std::wstring(T(Text::RoutingOwnDevice))
                                     : device.empty() ? std::wstring(T(kNone[channel]))
                                                      : device;
-            if ((own || !device.empty()) && !routing_.ids[output].empty()) {
+            if (bypass && !routing_.directNames[0].empty()) {
+                subtitle += L" → " + routing_.directNames[0];
+            } else if (!bypass && (own || !device.empty()) && !routing_.ids[output].empty()) {
                 subtitle += L" → " + routing_.names[output];
             }
             rows.push_back(NavItem(kIdRoutingRow + 10 + channel, glyphs[channel], colors[channel], T(kChannels[channel]),
@@ -1016,26 +1023,30 @@ void Panel::DrawRoutingChannel() {
     const int channel = std::clamp(routingChannel_, 0, 3);
     DrawHeader(T(kTitles[channel]));
     float y = BeginScroll(Page::RoutingChannel, kHeaderHeight);
-    y = PageHint(T(kHints[channel]), y);
+    const bool bypass = channel == 0 && routing_.bypassGame;
+    y = PageHint(T(bypass ? Text::RoutingBypassGameHint : kHints[channel]), y);
     const RoutingSlot device = kDevices[channel];
     const RoutingSlot output = kOutputs[channel];
     const std::wstring& deviceName = routing_.names[static_cast<int>(device)];
     // Game and Chat of a headset with devices of its own play straight on them without a virtual device.
-    const bool own = channel < 2 && routing_.ownDevices;
-    std::vector<CardRow> rows{
-        ValueItem(kIdRoutingRow + 14, T(Text::RoutingDevice),
-                  !deviceName.empty() ? deviceName
-                  : own               ? std::wstring(T(Text::RoutingOwnDevice))
-                                      : std::wstring(T(kNone[channel])),
-                  [this, device] { OpenPicker(device); }),
-    };
+    const bool own = channel < 2 && routing_.ownDevices && !(channel == 1 && routing_.bypassGame);
+    std::vector<CardRow> rows;
+    if (!bypass) {
+        rows.push_back(ValueItem(kIdRoutingRow + 14, T(Text::RoutingDevice),
+                                 !deviceName.empty() ? deviceName
+                                 : own               ? std::wstring(T(Text::RoutingOwnDevice))
+                                                     : std::wstring(T(kNone[channel])),
+                                 [this, device] { OpenPicker(device); }));
+    }
     // Where a channel plays matters only once it has a device, or plays straight on the headset.
-    if (!routing_.ids[static_cast<int>(device)].empty() || own) {
-        rows.push_back(ValueItem(kIdRoutingRow + 15, T(Text::RoutingPlaysOn), routing_.names[static_cast<int>(output)],
+    if (!routing_.ids[static_cast<int>(device)].empty() || own || bypass) {
+        const std::wstring& name = bypass && !routing_.directNames[0].empty()
+                                      ? routing_.directNames[0] : routing_.names[static_cast<int>(output)];
+        rows.push_back(ValueItem(kIdRoutingRow + 15, T(Text::RoutingPlaysOn), name,
                                  [this, output] { OpenPicker(output); }));
     }
     y = DrawCard(y, rows);
-    if (own) {
+    if (own && !bypass) {
         y = PageHint(T(Text::RoutingOwnDeviceHint), y + design::kSpace2);
     }
     if (!routing_.status.empty() && routing_.error) {
@@ -1199,7 +1210,7 @@ void Panel::DrawPickDevice() {
     case RoutingSlot::AuxOutput: break;  // See DrawChannelOutput.
     case RoutingSlot::Game:
     case RoutingSlot::Chat:
-        if (routing_.ownDevices) {
+        if (routing_.ownDevices && !routing_.bypassGame) {
             items.push_back({L"", T(Text::RoutingOwnDevice), std::nullopt});
         }
         break;

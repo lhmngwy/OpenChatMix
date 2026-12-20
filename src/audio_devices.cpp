@@ -557,7 +557,7 @@ bool SetEndpointEnabled(const std::wstring& id, bool enabled) {
     return config && !id.empty() && SUCCEEDED(config->SetEndpointVisibility(id.c_str(), enabled ? TRUE : FALSE));
 }
 
-std::optional<VirtualDevicePair> FindVirtualDevices(const std::vector<AudioEndpoint>& endpoints) {
+std::optional<VirtualDevicePair> FindVirtualDevices(const std::vector<AudioEndpoint>& endpoints, bool single) {
     auto startsWith = [](std::wstring_view text, std::wstring_view prefix) {
         return text.substr(0, prefix.size()) == prefix;
     };
@@ -588,7 +588,7 @@ std::optional<VirtualDevicePair> FindVirtualDevices(const std::vector<AudioEndpo
             cables.push_back(&endpoint);
         }
     }
-    if (cables.size() < 2) {
+    if (cables.size() < (single ? 1u : 2u)) {
         return std::nullopt;
     }
     std::sort(cables.begin(), cables.end(), [&](const AudioEndpoint* a, const AudioEndpoint* b) {
@@ -596,7 +596,7 @@ std::optional<VirtualDevicePair> FindVirtualDevices(const std::vector<AudioEndpo
         const int rankB = rank(b->name);
         return rankA != rankB ? rankA < rankB : a->name < b->name;
     });
-    return VirtualDevicePair{*cables[0], *cables[1]};
+    return VirtualDevicePair{*cables[0], single ? AudioEndpoint{} : *cables[1]};
 }
 
 bool IsSonarEndpoint(const AudioEndpoint& endpoint) {
